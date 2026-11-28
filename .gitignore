@@ -1,0 +1,11 @@
+# Secrets
+.env
+
+# Molly's chat logs
+logs/
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
