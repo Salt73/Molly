@@ -29,7 +29,7 @@ WAKE_WORD = "molly"
 STOP_PHRASES = ("that's all", "goodbye")
 
 GEMINI_MODEL_DEFAULT = "gemini-3.8-flash"  # override with the GEMINI_MODEL env var
-GEMINI_MODEL_FALLBACKS = ("gemini-flash-latest", "gemini-2.5-flash")
+GEMINI_MODEL_FALLBACKS = ("gemini-3.7-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite")
 MAX_HISTORY_MESSAGES = 20  # keep the last N messages (10 exchanges) as context
 
 MOLLY_PERSONA = (
