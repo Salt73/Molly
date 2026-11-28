@@ -28,7 +28,8 @@ except ImportError:  # python-dotenv not installed - rely on real env vars
 WAKE_WORD = "molly"
 STOP_PHRASES = ("that's all", "goodbye")
 
-GEMINI_MODEL_DEFAULT = "gemini-2.5-flash"  # override with the GEMINI_MODEL env var
+GEMINI_MODEL_DEFAULT = "gemini-3.8-flash"  # override with the GEMINI_MODEL env var
+GEMINI_MODEL_FALLBACKS = ("gemini-flash-latest", "gemini-2.5-flash")
 MAX_HISTORY_MESSAGES = 20  # keep the last N messages (10 exchanges) as context
 
 MOLLY_PERSONA = (
@@ -146,11 +147,12 @@ def listen_once(rec: sr.Recognizer, mic: sr.Microphone) -> str | None:
 
 # ------------------------------------------------------------------ AI response
 class MollyBrain:
-    """A Gemini chat session (google-genai SDK) with Molly's personality."""
+    """A Gemini chat session (google-genai SDK) with Molly's personality and model fallback."""
 
     def __init__(self, client: genai.Client, model: str) -> None:
         self.client = client
         self.model = model
+        self._candidates = list(dict.fromkeys([model, GEMINI_MODEL_DEFAULT, *GEMINI_MODEL_FALLBACKS]))
         self.config = types.GenerateContentConfig(system_instruction=MOLLY_PERSONA)
         self.chat = None
         self.reset()
@@ -162,10 +164,33 @@ class MollyBrain:
         )
 
     def stream(self, message: str):
-        """Yield the reply text chunk by chunk."""
-        for chunk in self.chat.send_message_stream(message):
-            if chunk.text:  # None for empty or blocked chunks
-                yield chunk.text
+        """Yield the reply text chunk by chunk, falling back if a model ID is unavailable."""
+        try:
+            for chunk in self.chat.send_message_stream(message):
+                if chunk.text:  # None for empty or blocked chunks
+                    yield chunk.text
+            return
+        except Exception as exc:
+            err = str(exc).lower()
+            is_model_error = any(token in err for token in ("404", "not found", "not_found", "deprecated", "unsupported"))
+            if not is_model_error:
+                raise
+            # Preserve prior turns and switch to the next available Gemini Flash model
+            prior = self.chat.get_history(curated=True) if self.chat else []
+            for fallback in self._candidates:
+                if fallback == self.model:
+                    continue
+                try:
+                    print(f"\n[Model '{self.model}' unavailable — switching to '{fallback}']")
+                    self.model = fallback
+                    self.reset(prior)
+                    for chunk in self.chat.send_message_stream(message):
+                        if chunk.text:
+                            yield chunk.text
+                    return
+                except Exception:
+                    continue
+            raise
 
     def trim_history(self) -> None:
         """Keep only the last MAX_HISTORY_MESSAGES turns as context."""

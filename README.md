@@ -17,7 +17,7 @@
 
 ## 🤖 Meet Molly — Your Voice-Powered AI Companion
 
-Molly is an intelligent AI assistant that listens to you and talks back, built on Google’s modern **`google-genai`** SDK (`gemini-2.5-flash` by default) with OpenAI-powered text-to-speech and automatic local fallback.  
+Molly is an intelligent AI assistant that listens to you and talks back, built on Google’s modern **`google-genai`** SDK (`gemini-3.8-flash` by default, with automatic fallback to `gemini-flash-latest`) with OpenAI-powered text-to-speech and automatic local fallback.  
 Mainly activated by voice through the wake phrase **“Molly”**, she also supports full keyboard chat via `--text`!
 
 - 🎙️ **Voice Activation:** Just say “Hello Molly” to wake her up and start talking naturally.  
