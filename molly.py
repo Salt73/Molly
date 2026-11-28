@@ -48,9 +48,9 @@ OPENAI_VOICE = "nova"  # try "alloy" for a more neutral voice
 LOCAL_TTS_RATE = 190
 LOCAL_TTS_VOICE_INDEX = 1  # 0 for male voice and 1 for female voice
 
-MIN_ENERGY_THRESHOLD = 400  # floor for microphone sensitivity after calibration
-LISTEN_TIMEOUT = 10  # seconds to wait for speech to start
-PHRASE_TIME_LIMIT = 15  # max seconds for a single phrase
+MIN_ENERGY_THRESHOLD = 150  # gentle floor for microphone sensitivity after calibration
+LISTEN_TIMEOUT = 8  # seconds to wait for speech to start
+PHRASE_TIME_LIMIT = 20  # max seconds for a single phrase
 
 LOG_DIR = Path("logs")
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -107,20 +107,45 @@ class Speaker:
             os.remove(path)
 
     def _say_local(self, text: str) -> None:
-        if self._engine is None:
-            self._engine = pyttsx3.init()
-            self._engine.setProperty("rate", LOCAL_TTS_RATE)
-            voices = self._engine.getProperty("voices")
+        """Speak locally without hanging on repeated calls (fixes Windows SAPI5 pyttsx3 deadlock)."""
+        if sys.platform == "win32":
+            try:
+                import win32com.client  # installed alongside pyttsx3 on Windows
+                voice = win32com.client.Dispatch("SAPI.SpVoice")
+                voices = voice.GetVoices()
+                if voices.Count > LOCAL_TTS_VOICE_INDEX:
+                    voice.Voice = voices.Item(LOCAL_TTS_VOICE_INDEX)
+                # Map WPM (~190) to SAPI rate scale (-10..10, where 0 is ~175 WPM)
+                voice.Rate = max(-10, min(10, int((LOCAL_TTS_RATE - 175) / 15)))
+                voice.Speak(text)
+                return
+            except Exception:
+                pass  # fall through to fresh pyttsx3 engine
+
+        engine = None
+        try:
+            engine = pyttsx3.init()
+            engine.setProperty("rate", LOCAL_TTS_RATE)
+            voices = engine.getProperty("voices") or []
             if len(voices) > LOCAL_TTS_VOICE_INDEX:
-                self._engine.setProperty("voice", voices[LOCAL_TTS_VOICE_INDEX].id)
-        self._engine.say(text)
-        self._engine.runAndWait()
+                engine.setProperty("voice", voices[LOCAL_TTS_VOICE_INDEX].id)
+            engine.say(text)
+            engine.runAndWait()
+        except Exception as exc:
+            print(f"[Local TTS error: {exc}]")
+        finally:
+            if engine is not None:
+                try:
+                    engine.stop()
+                except Exception:
+                    pass
 
 
 # ------------------------------------------------------------------- listening
 def calibrate(rec: sr.Recognizer, mic: sr.Microphone) -> None:
-    """Measure background noise once at startup."""
-    rec.dynamic_energy_threshold = False
+    """Measure background noise once at startup and adapt smoothly to any mic."""
+    rec.dynamic_energy_threshold = True
+    rec.pause_threshold = 1.0
     with mic as source:
         rec.adjust_for_ambient_noise(source, duration=1)
     rec.energy_threshold = max(rec.energy_threshold, MIN_ENERGY_THRESHOLD)
@@ -128,13 +153,17 @@ def calibrate(rec: sr.Recognizer, mic: sr.Microphone) -> None:
 
 def listen_once(rec: sr.Recognizer, mic: sr.Microphone) -> str | None:
     """Return what was heard (lowercase), or None if nothing usable was heard."""
-    with mic as source:  # mic is closed again before Molly speaks
-        try:
+    try:
+        with mic as source:  # mic is closed again before Molly speaks
             audio = rec.listen(
                 source, timeout=LISTEN_TIMEOUT, phrase_time_limit=PHRASE_TIME_LIMIT
             )
-        except sr.WaitTimeoutError:
-            return None
+    except sr.WaitTimeoutError:
+        return None
+    except OSError as exc:
+        print(f"[Microphone error: {exc}]")
+        time.sleep(1)
+        return None
     try:
         return rec.recognize_google(audio).lower()
     except sr.UnknownValueError:  # speech was unintelligible
@@ -268,9 +297,11 @@ def run_voice_mode(brain: MollyBrain, speaker: Speaker) -> None:
     print(f"Molly is ready. Say '{WAKE_WORD}' to wake me up. (Ctrl+C to quit)")
 
     while True:
+        print("[Listening...]" if not sleeping else f"[Sleeping — say '{WAKE_WORD}']", end="\r", flush=True)
         heard = listen_once(rec, mic)
         if not heard:
             continue
+        print(" " * 40, end="\r")
         print(f"Recognized: {heard}")
 
         if sleeping:
