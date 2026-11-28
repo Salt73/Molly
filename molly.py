@@ -172,7 +172,20 @@ class MollyBrain:
             return
         except Exception as exc:
             err = str(exc).lower()
-            is_model_error = any(token in err for token in ("404", "not found", "not_found", "deprecated", "unsupported"))
+            is_model_error = any(
+                token in err
+                for token in (
+                    "404",
+                    "503",
+                    "not found",
+                    "not_found",
+                    "deprecated",
+                    "unsupported",
+                    "unavailable",
+                    "overloaded",
+                    "high demand",
+                )
+            )
             if not is_model_error:
                 raise
             # Preserve prior turns and switch to the next available Gemini Flash model
